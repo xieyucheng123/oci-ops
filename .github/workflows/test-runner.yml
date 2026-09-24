@@ -1,0 +1,18 @@
+name: Test SelfHosted Runner
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: [self-hosted, oci-snatch]
+    timeout-minutes: 10
+    steps:
+      - run: |
+          echo "runner=$(hostname) $(uname -m)"
+          pip install oci-cli --quiet 2>&1 | tail -n 1
+          mkdir -p ~/.oci
+          printf '[DEFAULT]\nuser=%s\nfingerprint=%s\ntenancy=%s\nregion=%s\nkey_file=~/.oci/oci_api_key.pem\n' "${{ secrets.OCI_CLI_USER }}" "${{ secrets.OCI_CLI_FINGERPRINT }}" "${{ secrets.OCI_CLI_TENANCY }}" "${{ secrets.OCI_CLI_REGION }}" > ~/.oci/config
+          echo "${{ secrets.OCI_CLI_KEY_CONTENT }}" > ~/.oci/oci_api_key.pem
+          chmod 600 ~/.oci/config ~/.oci/oci_api_key.pem
+          oci compute instance list --compartment-id "${{ secrets.OCI_CLI_TENANCY }}" --all --query 'data[]."display-name"' 2>&1 | head -n 5
