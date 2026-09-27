@@ -1,13 +1,13 @@
-name: Rotate Egress IPs (4h, rolling, dedup)
+name: Rotate Egress IPs (12h, rolling, dedup)
 
-# 出站 IP 池轮换：3 路滚动、4 小时换一路、去重防抽回旧 IP。
+# 出站 IP 池轮换：2 路滚动、12 小时换一路、去重防抽回旧 IP。
 # 入站主 IP (PROTECTED_IP) 碰都不碰，proxy.xieyucheng.top 全程不动。
 # 与 retry-arm.yml 相互独立：不同文件、不同 cron、不同 concurrency group。
 
 on:
   schedule:
-    # 每 4 小时一轮，分钟错开 retry-arm(整点)，避免 API 叠加
-    - cron: '17 */4 * * *'
+    # 每 12 小时一轮，分钟错开 retry-arm(整点)，避免 API 叠加
+    - cron: '17 */12 * * *'
   workflow_dispatch:
 
 permissions:
@@ -23,7 +23,7 @@ jobs:
     env:
       INSTANCE_DISPLAY_NAME: vm-proxy
       PROTECTED_IP: 168.110.36.240
-      EGRESS_COUNT: 3
+      EGRESS_COUNT: 2
       HISTORY_FILE: .github/egress-ip-history.json
       HISTORY_KEEP: 20
     steps:
