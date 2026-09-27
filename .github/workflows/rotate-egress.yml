@@ -15,7 +15,7 @@ permissions:
 
 jobs:
   rotate-egress:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, oci-snatch]
     timeout-minutes: 15
     concurrency:
       group: rotate-egress
