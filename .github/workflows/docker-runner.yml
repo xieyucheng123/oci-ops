@@ -1,0 +1,53 @@
+# Build + push the oci-ops self-hosted runner image (pipeline-built per 铁律,
+# see docker/README rule: no hand-installed tools in running containers).
+# Manual version bumps only: update docker/.runner-base-tag, then run this workflow.
+name: docker-runner
+
+on:
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Rebuild and push even if the tag already exists"
+        required: false
+        default: "false"
+
+env:
+  IMAGE_GHCR: ghcr.io/xieyucheng123/oci-runner
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read base tag
+        id: base
+        run: echo "tag=$(cat docker/.runner-base-tag | tr -d '[:space:]')" >> "$GITHUB_OUTPUT"
+
+      - name: Skip if tag exists (unless force)
+        if: inputs.force != 'true'
+        run: |
+          if docker manifest inspect "${IMAGE_GHCR}:${{ steps.base.outputs.tag }}" >/dev/null 2>&1; then
+            echo "Tag already exists, skipping (use force=true to rebuild)."
+            exit 1
+          fi
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile.runner
+          push: true
+          tags: |
+            ${{ env.IMAGE_GHCR }}:${{ steps.base.outputs.tag }}
+            ${{ env.IMAGE_GHCR }}:latest

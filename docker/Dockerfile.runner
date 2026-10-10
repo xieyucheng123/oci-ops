@@ -1,0 +1,14 @@
+# oci-ops self-hosted runner image — pipeline-built (see .github/workflows/docker-runner.yml).
+# Base version pinned in docker/.runner-base-tag. Extra tools below are the FULL list
+# required by this repo's workflows (retry-arm.yml, rotate-egress.yml):
+#   - python3  (already in base image, verified)
+#   - python3-pip (MISSING in stock image -> installed here; workflows pip-install oci-cli at runtime)
+# Deliberately NOT baked: oci-cli (workflows self-install on absence, keep that fallback).
+FROM ghcr.io/actions/actions-runner:2.337.0
+
+USER root
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends python3-pip \
+ && rm -rf /var/lib/apt/lists/* \
+ && python3 --version \
+ && pip3 --version
