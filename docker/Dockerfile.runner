@@ -27,6 +27,7 @@ RUN pip3 install --no-cache-dir --break-system-packages --ignore-installed --upg
   "oci==${OCI_SDK_VERSION}" && \
   python3 -c "import oci; print(oci.__version__)"
 RUN pip3 install --no-cache-dir --break-system-packages --ignore-installed \
+RUN pip3 install --no-cache-dir --break-system-packages --ignore-installed prompt_toolkit
   --no-deps "oci-cli==${OCI_CLI_VERSION}" \
   && oci --version
 
