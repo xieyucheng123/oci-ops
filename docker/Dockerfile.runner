@@ -12,3 +12,7 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/* \
  && python3 --version \
  && pip3 --version
+
+# Drop back to the stock default user: run.sh refuses to run as root
+# ("Must not run interactively with sudo").
+USER runner
