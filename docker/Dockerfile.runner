@@ -16,7 +16,7 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/* \
  && python3 --version \
  && pip3 --version \
- && pip3 install --no-cache-dir --break-system-packages "oci-cli==${OCI_CLI_VERSION}" \
+ && pip3 install --no-cache-dir --break-system-packages --ignore-installed "oci-cli==${OCI_CLI_VERSION}" \
  && oci --version
 
 # Drop back to the stock default user: run.sh refuses to run as root
