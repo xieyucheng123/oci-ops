@@ -15,9 +15,14 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends python3-pip \
  && rm -rf /var/lib/apt/lists/* \
  && python3 --version \
- && pip3 --version \
- && pip3 install --no-cache-dir --break-system-packages --ignore-installed "oci-cli==${OCI_CLI_VERSION}" \
- && oci --version
+ && pip3 --version
+# Split into small layers on purpose: hw21's link cannot sustain one 100-200MB
+# download (dies on both direct and tunnel paths). Small layers resume
+# independently; completed ones stay cached.
+RUN pip3 install --no-cache-dir --break-system-packages --ignore-installed cryptography pyOpenSSL
+RUN pip3 install --no-cache-dir --break-system-packages --ignore-installed arrow python-dateutil pytz six jmespath terminaltables click certifi
+RUN pip3 install --no-cache-dir --break-system-packages --ignore-installed "oci-cli==${OCI_CLI_VERSION}" \
+  && oci --version
 
 # Drop back to the stock default user: run.sh refuses to run as root
 # ("Must not run interactively with sudo").
