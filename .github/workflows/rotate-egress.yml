@@ -16,7 +16,7 @@ permissions:
 jobs:
   rotate-egress:
     runs-on: [self-hosted, hw21, oci]
-    timeout-minutes: 15
+    timeout-minutes: 30
     concurrency:
       group: rotate-egress
       cancel-in-progress: false
