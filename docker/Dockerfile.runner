@@ -9,6 +9,7 @@
 # Deliberately NOT baked: wrangler (guard-rules only, not this repo's need).
 FROM ghcr.io/actions/actions-runner:2.337.0
 ARG OCI_CLI_VERSION=3.94.2
+ARG OCI_SDK_VERSION=2.162.0
 
 USER root
 RUN apt-get update \
@@ -21,6 +22,9 @@ RUN apt-get update \
 # independently; completed ones stay cached.
 RUN pip3 install --no-cache-dir --break-system-packages --ignore-installed cryptography pyOpenSSL
 RUN pip3 install --no-cache-dir --break-system-packages --ignore-installed arrow python-dateutil pytz six jmespath terminaltables click certifi
+RUN pip3 install --no-cache-dir --break-system-packages --ignore-installed \
+  "oci==${OCI_SDK_VERSION}" && \
+  python3 -c "import oci; print(oci.__version__)"
 RUN pip3 install --no-cache-dir --break-system-packages --ignore-installed \
   --no-deps "oci-cli==${OCI_CLI_VERSION}" \
   && oci --version
