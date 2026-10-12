@@ -30,7 +30,9 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Install OCI CLI
-        run: pip install --break-system-packages oci-cli --quiet
+        # Baked into the runner image — skip when present (build-once-reuse);
+        # fallback keeps stock images working.
+        run: command -v oci >/dev/null 2>&1 || pip install --break-system-packages oci-cli --quiet
 
       - name: Configure OCI CLI
         run: |
