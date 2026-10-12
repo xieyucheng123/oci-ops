@@ -6,8 +6,8 @@ name: Rotate Egress IPs (12h, rolling, dedup)
 
 on:
   schedule:
-    # 每 12 小时一轮，分钟错开 retry-arm(整点)，避免 API 叠加
-    - cron: '17 */12 * * *'
+    # 每周一次：周日 02:00 北京时间 (= 周六 18:00 UTC)
+    - cron: '0 18 * * 6'
   workflow_dispatch:
 
 permissions:
