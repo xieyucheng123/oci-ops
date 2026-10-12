@@ -104,7 +104,10 @@ jobs:
           PUB_JSON=$(oci network public-ip list --scope REGION --all \
             --compartment-id "$TENANCY" --no-retry \
             --query "data[?\"lifetime\"=='RESERVED' && \"lifecycle-state\"=='ASSIGNED' && \"ip-address\"!='$PROTECTED_IP']" \
-            --output json)
+            --output json) || { echo "::error::public-ip list failed, aborting" >&2; exit 1; }
+          # CLI prints nothing for empty results — normalize to [] so downstream
+          # parses work; zero candidates is handled below (assign-fresh path).
+          [ -n "$PUB_JSON" ] || { echo "warn: empty public-ip output, treating as no reserved IPs" >&2; PUB_JSON="[]"; }
           echo "$PUB_JSON" | python3 -c "import json,sys; d=json.load(sys.stdin); print(f'egress candidates: {len(d)}')"
 
           # 只保留绑在上述 secondary 上的；取最老的一个轮换
