@@ -8,15 +8,15 @@ on:
       instance_name:
         description: 'Instance display name'
         required: false
-        default: 'vm-arm'
+        default: 'vm-arm2'
       ocpus:
-        description: 'A1 OCPUs (empty = alternate 1/6 and 2/12)'
+        description: 'A1 OCPUs'
         required: false
-        default: ''
+        default: '1'
       memory_gb:
-        description: 'A1 memory GB'
+        description: 'A1 memory GB (GB)'
         required: false
-        default: ''
+        default: '6'
       disable_on_success:
         description: 'Disable this workflow after a successful launch'
         type: boolean
@@ -38,21 +38,18 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 355
     concurrency:
-      group: retry-arm-${{ inputs.instance_name }}
+      group: retry-arm
       cancel-in-progress: false
     steps:
       - name: Resolve target
         id: target
         run: |
-          NAME="${INSTANCE_NAME:-vm-arm}"
+          NAME="${INSTANCE_NAME:-vm-arm2}"
+          OCPUS="${IN_OCPUS:-1}"
+          MEM="${IN_MEM:-6}"
           echo "name=$NAME" >> $GITHUB_OUTPUT
-          if [ -n "$IN_OCPUS" ] && [ -n "$IN_MEM" ]; then
-            echo "fixed=${IN_OCPUS}/${IN_MEM}" >> $GITHUB_OUTPUT
-            echo "Target: $NAME (fixed ${IN_OCPUS} OCPU / ${IN_MEM} GB)"
-          else
-            echo "fixed=" >> $GITHUB_OUTPUT
-            echo "Target: $NAME (alternating 1/6 and 2/12)"
-          fi
+          echo "fixed=${OCPUS}/${MEM}" >> $GITHUB_OUTPUT
+          echo "Target: $NAME (fixed ${OCPUS} OCPU / ${MEM} GB)"
 
       - name: Install OCI CLI
         run: |
