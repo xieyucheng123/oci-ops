@@ -4,20 +4,56 @@ on:
   schedule:
     - cron: '0 */6 * * *'
   workflow_dispatch:
+    inputs:
+      instance_name:
+        description: 'Instance display name'
+        required: false
+        default: 'vm-arm'
+      ocpus:
+        description: 'A1 OCPUs (empty = alternate 1/6 and 2/12)'
+        required: false
+        default: ''
+      memory_gb:
+        description: 'A1 memory GB'
+        required: false
+        default: ''
+      disable_on_success:
+        description: 'Disable this workflow after a successful launch'
+        type: boolean
+        default: true
 
 permissions:
   issues: write
   actions: write
   contents: read
 
+env:
+  INSTANCE_NAME: ${{ inputs.instance_name }}
+  IN_OCPUS: ${{ inputs.ocpus }}
+  IN_MEM: ${{ inputs.memory_gb }}
+  DISABLE_ON_SUCCESS: ${{ inputs.disable_on_success }}
+
 jobs:
   retry-arm:
     runs-on: ubuntu-latest
     timeout-minutes: 355
     concurrency:
-      group: retry-arm
+      group: retry-arm-${{ inputs.instance_name }}
       cancel-in-progress: false
     steps:
+      - name: Resolve target
+        id: target
+        run: |
+          NAME="${INSTANCE_NAME:-vm-arm}"
+          echo "name=$NAME" >> $GITHUB_OUTPUT
+          if [ -n "$IN_OCPUS" ] && [ -n "$IN_MEM" ]; then
+            echo "fixed=${IN_OCPUS}/${IN_MEM}" >> $GITHUB_OUTPUT
+            echo "Target: $NAME (fixed ${IN_OCPUS} OCPU / ${IN_MEM} GB)"
+          else
+            echo "fixed=" >> $GITHUB_OUTPUT
+            echo "Target: $NAME (alternating 1/6 and 2/12)"
+          fi
+
       - name: Install OCI CLI
         run: |
           command -v oci >/dev/null || pip install --break-system-packages oci-cli --quiet
@@ -37,14 +73,18 @@ jobs:
           chmod 600 ~/.oci/oci_api_key.pem
           chmod 600 ~/.oci/config
 
-      - name: Check if vm-arm already exists
+      - name: Check if target instance already exists
         id: check
+        env:
+          NAME: ${{ steps.target.outputs.name }}
         run: |
           TENANCY="${{ secrets.OCI_CLI_TENANCY }}"
-          EXISTING=$(oci compute instance list --compartment-id "$TENANCY" --all --no-retry --query 'data[?"display-name"==`vm-arm` && "lifecycle-state"==`RUNNING`] | length(@)' --raw-output 2>/dev/null || echo "0")
+          EXISTING=$(oci compute instance list --compartment-id "$TENANCY" --all --no-retry \
+            --query "data[?\"display-name\"==\`$NAME\` && \"lifecycle-state\"==\`RUNNING\`] | length(@)" \
+            --raw-output 2>/dev/null || echo "0")
           if [ "$EXISTING" != "0" ]; then
             echo "exists=true" >> $GITHUB_OUTPUT
-            echo "vm-arm already running, skipping"
+            echo "$NAME already running, skipping"
           else
             echo "exists=false" >> $GITHUB_OUTPUT
           fi
@@ -67,6 +107,9 @@ jobs:
       - name: Try launch ARM instance (120s poll loop, ~6h, 150 attempts)
         if: steps.check.outputs.exists == 'false'
         id: launch
+        env:
+          NAME: ${{ steps.target.outputs.name }}
+          FIXED: ${{ steps.target.outputs.fixed }}
         run: |
           TENANCY="${{ secrets.OCI_CLI_TENANCY }}"
           AD_NAME="NhMH:AP-TOKYO-1-AD-1"
@@ -103,23 +146,31 @@ jobs:
           }
 
           for i in $(seq 1 $MAX_ATTEMPTS); do
-            # Alternate shapes: odd attempts try 2C/12G, even attempts fall back
-            # to 1C/6G to catch fragment capacity, then scale up later.
-            if [ $((i % 2)) -eq 0 ]; then
-              SHAPE_CONFIG='{"ocpus": 1, "memory-in-gbs": 6}'
+            # When a fixed shape was requested (FIXED="1/6"), only that shape is
+            # tried — used when the free A1 allowance is partly consumed and a
+            # 2/12 grab would exceed Always Free. Otherwise alternate shapes:
+            # odd attempts 2C/12G, even attempts 1C/6G to catch fragments.
+            if [ -n "$FIXED" ]; then
+              OCPUS="${FIXED%%/*}"; MEM="${FIXED##*/}"
+              SHAPE_LABEL="$OCPUS OCPU / ${MEM}GB"
+            elif [ $((i % 2)) -eq 0 ]; then
+              OCPUS=1; MEM=6
               SHAPE_LABEL='1 OCPU / 6GB'
             else
-              SHAPE_CONFIG='{"ocpus": 2, "memory-in-gbs": 12}'
+              OCPUS=2; MEM=12
               SHAPE_LABEL='2 OCPU / 12GB'
             fi
+            SHAPE_CONFIG="{\"ocpus\": $OCPUS, \"memory-in-gbs\": $MEM}"
             echo "=== Attempt $i/$MAX_ATTEMPTS $(date -u +%FT%TZ) [$SHAPE_LABEL] ==="
 
-            # Re-check every 10th attempt: vm-arm may have appeared mid-run
+            # Re-check every 10th attempt: the instance may have appeared mid-run
             # (manual create or prior run). Skipped otherwise to save API quota.
             if [ $((i % 10)) -eq 1 ]; then
-              EXISTING=$(oci compute instance list --compartment-id "$TENANCY" --all --no-retry --query 'data[?"display-name"==`vm-arm` && "lifecycle-state"==`RUNNING`] | length(@)' --raw-output 2>/dev/null || echo "0")
+              EXISTING=$(oci compute instance list --compartment-id "$TENANCY" --all --no-retry \
+                --query "data[?\"display-name\"==\`$NAME\` && \"lifecycle-state\"==\`RUNNING\`] | length(@)" \
+                --raw-output 2>/dev/null || echo "0")
               if [ "$EXISTING" != "0" ]; then
-                echo "vm-arm already running, exiting loop"
+                echo "$NAME already running, exiting loop"
                 echo "status=already_exists" >> $GITHUB_OUTPUT
                 break
               fi
@@ -132,7 +183,7 @@ jobs:
               --availability-domain "$AD_NAME" \
               --shape "VM.Standard.A1.Flex" \
               --shape-config "$SHAPE_CONFIG" \
-              --display-name "vm-arm" \
+              --display-name "$NAME" \
               --image-id "$IMAGE_ID" \
               --subnet-id "$SUBNET_ID" \
               --assign-public-ip true \
@@ -230,11 +281,14 @@ jobs:
           echo "private_ip=$PRIVATE_IP" >> $GITHUB_OUTPUT
           echo "Public IP: $PUBLIC_IP, Private IP: $PRIVATE_IP"
 
-      - name: Create success issue and disable workflow
+      - name: Create success issue
         if: steps.launch.outputs.status == 'success'
         uses: actions/github-script@v7
+        env:
+          NAME: ${{ steps.target.outputs.name }}
         with:
           script: |
+            const instanceName = process.env.NAME;
             const publicIp = '${{ steps.ip.outputs.public_ip }}';
             const privateIp = '${{ steps.ip.outputs.private_ip }}';
             const instanceId = '${{ steps.launch.outputs.instance_id }}';
@@ -243,9 +297,9 @@ jobs:
             await github.rest.issues.create({
               owner: context.repo.owner,
               repo: context.repo.repo,
-              title: 'ARM Instance Created Successfully!',
+              title: `ARM Instance Created Successfully: ${instanceName}`,
               body: [
-                '## ARM Instance vm-arm is RUNNING',
+                `## ARM Instance ${instanceName} is RUNNING`,
                 '',
                 `| Item | Value |`,
                 `|------|-------|`,
@@ -260,13 +314,15 @@ jobs:
                 '```bash',
                 `ssh -i ~/.ssh/id_ed25519 ubuntu@${publicIp}`,
                 '```',
-                '',
-                'Workflow has been automatically disabled.',
               ].join('\n'),
               labels: ['success']
             });
 
-            // Disable the workflow
+      - name: Disable workflow after success
+        if: steps.launch.outputs.status == 'success' && (env.DISABLE_ON_SUCCESS == '' || env.DISABLE_ON_SUCCESS == 'true')
+        uses: actions/github-script@v7
+        with:
+          script: |
             await github.rest.actions.disableWorkflow({
               owner: context.repo.owner,
               repo: context.repo.repo,
@@ -278,6 +334,7 @@ jobs:
         # run page instead of guessing from a bare "success" conclusion.
         if: always()
         env:
+          NAME: ${{ steps.target.outputs.name }}
           VM_EXISTS: ${{ steps.check.outputs.exists }}
           ROUND_STATUS: ${{ steps.launch.outputs.status }}
           ROUND_INSTANCE: ${{ steps.launch.outputs.instance_id }}
@@ -286,10 +343,10 @@ jobs:
           ROUND_ERR_MSG: ${{ steps.launch.outputs.error_msg }}
         run: |
           {
-            echo "## Retry round: $(date -u +%FT%TZ)"
+            echo "## Retry round: $(date -u +%FT%TZ) — target \`$NAME\`"
             echo ""
             if [ "$VM_EXISTS" = "true" ]; then
-              echo "- Result: **skipped** (vm-arm already RUNNING)"
+              echo "- Result: **skipped** ($NAME already RUNNING)"
             elif [ "$ROUND_STATUS" = "success" ]; then
               echo "- Result: **created** \`$ROUND_INSTANCE\` ($ROUND_SHAPE)"
             elif [ "$ROUND_STATUS" = "already_exists" ]; then
@@ -307,6 +364,8 @@ jobs:
       - name: Create error issue
         if: steps.launch.outputs.status == 'error'
         uses: actions/github-script@v7
+        env:
+          NAME: ${{ steps.target.outputs.name }}
         with:
           script: |
             const errorCode = '${{ steps.launch.outputs.error_code }}';
@@ -315,10 +374,11 @@ jobs:
             await github.rest.issues.create({
               owner: context.repo.owner,
               repo: context.repo.repo,
-              title: `ARM Launch Error: ${errorCode}`,
+              title: `ARM Launch Error (${process.env.NAME}): ${errorCode}`,
               body: [
                 '## Unexpected error launching ARM instance',
                 '',
+                `**Target:** \`${process.env.NAME}\``,
                 `**Error Code:** \`${errorCode}\``,
                 `**Error Message:** ${errorMsg}`,
                 '',
